@@ -31,15 +31,23 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 #     so ONNX Runtime's default session picks up CUDAExecutionProvider automatically — see
 #     tts.py. Both wheels install into the same `onnxruntime/` import path; installing this
 #     second and `--no-deps` overwrites those files in place rather than leaving two conflicting
-#     packages registered, same trick as the CTranslate2/torchcodec libs above. The current
-#     onnxruntime-gpu (1.32) is built for CUDA 13 and dlopens libcurand.so.10 (cu13), which no
-#     other wheel here pulls in, so nvidia-curand is listed explicitly. Without it the CUDA
-#     provider silently falls back to CPU and Kokoro runs ~10x slower.
-#     If a future onnxruntime-gpu release needs a different CUDA major, the cu13 libs above and
-#     this line must move together.
+#     packages registered, same trick as the CTranslate2/torchcodec libs above.
+#     onnxruntime-gpu >= 1.28 is a CUDA 13 build and dlopens libcurand.so.10, which no other
+#     wheel here pulls in. Missing it makes the CUDA provider fall back to CPU silently, so every
+#     version below is pinned and the ldd guard after ldconfig fails the build on a gap.
+#     Renovate bumps the ARG lines (renovate.json). Move these together when the CUDA major moves.
+ARG ORT_GPU_VERSION=1.32.0
+ARG NVIDIA_CURAND_VERSION=10.4.5.76
+ARG NVIDIA_CUBLAS_CU12_VERSION=12.9.3.13
+ARG NVIDIA_CUDNN_CU12_VERSION=9.29.0.40
+ARG NVIDIA_NPP_VERSION=13.3.0.6
 RUN if [ "$(uname -m)" = "x86_64" ]; then \
     uv pip install --python /app/.venv/bin/python --no-deps \
-        nvidia-cublas-cu12 nvidia-cudnn-cu12 nvidia-npp nvidia-curand onnxruntime-gpu; fi
+        "nvidia-cublas-cu12==${NVIDIA_CUBLAS_CU12_VERSION}" \
+        "nvidia-cudnn-cu12==${NVIDIA_CUDNN_CU12_VERSION}" \
+        "nvidia-npp==${NVIDIA_NPP_VERSION}" \
+        "nvidia-curand==${NVIDIA_CURAND_VERSION}" \
+        "onnxruntime-gpu==${ORT_GPU_VERSION}"; fi
 
 
 # Stage 2: final runtime image
@@ -59,6 +67,12 @@ COPY --from=builder /app/.venv /app/.venv
 # libcublas.so.12 (the builder-stage ld.so.conf does not survive the COPY above). One ldconfig
 # covers cublas/cudnn (CTranslate2), npp (torchcodec), and torch's cu13 runtime libs.
 RUN find /app/.venv -type d -path '*/nvidia/*/lib' > /etc/ld.so.conf.d/nvidia-venv.conf && ldconfig
+
+# Fail the build if the ONNX Runtime CUDA provider can't resolve a library. The host driver
+# (libcuda, libnvidia-*) is bind-mounted at runtime and is absent here, so it is excluded.
+RUN if [ "$(uname -m)" = "x86_64" ]; then \
+    ! ldd "$(find /app/.venv -name libonnxruntime_providers_cuda.so)" | grep 'not found' \
+      | grep -v -E 'libcuda\.so|libnvidia-'; fi
 
 RUN mkdir /app/models && chown appuser:appuser /app/models
 

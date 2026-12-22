@@ -31,6 +31,7 @@ def _reset_singleton(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(tts, "_voices_cache", None)
     monkeypatch.setattr(tts, "_watchdog", None)
     monkeypatch.setattr(tts, "_last_used", tts.time.monotonic())
+    monkeypatch.setattr(tts, "_provider_ok", True)
 
 
 class FakeKokoro:
@@ -325,3 +326,76 @@ def test_load_starts_watchdog_that_releases(monkeypatch: pytest.MonkeyPatch, tmp
     assert not watchdog.is_alive()
     assert tts._kokoro is None
     assert tts._watchdog is None
+
+
+class _FakeSession:
+    def __init__(self, providers):
+        self._providers = providers
+
+    def get_providers(self):
+        return self._providers
+
+
+class _FakeKokoroWithSession(FakeKokoro):
+    def __init__(self, providers):
+        super().__init__()
+        self.sess = _FakeSession(providers)
+
+
+def test_check_provider_cuda_loaded_is_ok() -> None:
+    tts._check_provider(
+        _FakeKokoroWithSession(["CUDAExecutionProvider", "CPUExecutionProvider"]),
+        Config(gpu_enabled=True),
+    )
+    assert tts._provider_ok is True
+
+
+def test_check_provider_cpu_fallback_on_gpu_host_is_flagged() -> None:
+    tts._check_provider(_FakeKokoroWithSession(["CPUExecutionProvider"]), Config(gpu_enabled=True))
+    assert tts._provider_ok is False
+
+
+def test_check_provider_cpu_on_cpu_host_is_ok() -> None:
+    tts._check_provider(_FakeKokoroWithSession(["CPUExecutionProvider"]), Config(gpu_enabled=False))
+    assert tts._provider_ok is True
+
+
+def test_synthesize_refuses_cpu_on_gpu_host(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    model, voices = _model_files(tmp_path)
+    config = Config(
+        kokoro_model_path=str(model), kokoro_voices_path=str(voices), gpu_enabled=True
+    )
+    monkeypatch.setattr(tts, "_load_kokoro", lambda cfg: FakeKokoro())
+    monkeypatch.setattr(tts, "_provider_ok", False)
+
+    with pytest.raises(tts.TTSBackendError, match="CUDAExecutionProvider"):
+        tts.synthesize("hi", config)
+
+
+def test_synthesize_allow_cpu_overrides_refusal(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    model, voices = _model_files(tmp_path)
+    config = Config(
+        kokoro_model_path=str(model),
+        kokoro_voices_path=str(voices),
+        gpu_enabled=True,
+        tts_allow_cpu=True,
+    )
+    monkeypatch.setattr(tts, "_load_kokoro", lambda cfg: FakeKokoro())
+    monkeypatch.setattr(tts, "_provider_ok", False)
+
+    result = tts.synthesize("hi", config, response_format="wav")
+    assert result.media_type == "audio/wav"
+
+
+def test_synthesize_stream_refuses_cpu_on_gpu_host(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    model, voices = _model_files(tmp_path)
+    config = Config(
+        kokoro_model_path=str(model), kokoro_voices_path=str(voices), gpu_enabled=True
+    )
+    monkeypatch.setattr(tts, "_load_kokoro", lambda cfg: FakeKokoro())
+    monkeypatch.setattr(tts, "_provider_ok", False)
+
+    with pytest.raises(tts.TTSBackendError):
+        asyncio.run(_drain(tts.synthesize_stream("hi", config, response_format="mp3")))

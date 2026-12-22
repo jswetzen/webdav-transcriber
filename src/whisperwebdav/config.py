@@ -96,6 +96,9 @@ class Config(BaseSettings):
     # poll loop (a thin HTTP client with no model of its own) and drives a torch cache flush,
     # which does nothing for onnxruntime's CUDA arena anyway.
     tts_idle_release_seconds: int = 300
+    # With GPU_ENABLED, synthesis refuses to run unless Kokoro's session has CUDAExecutionProvider.
+    # A CPU fallback is ~10x slower and silent (see tts.py), so it is opt-in only.
+    tts_allow_cpu: bool = False
 
     # Output
     output_formats: str = "txt"

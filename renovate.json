@@ -2,5 +2,42 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
   "schedule": ["before 6am on monday"],
-  "labels": ["dependencies"]
+  "labels": ["dependencies"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": ["ARG ORT_GPU_VERSION=(?<currentValue>[^\\s]+)"],
+      "depNameTemplate": "onnxruntime-gpu",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": ["ARG NVIDIA_CURAND_VERSION=(?<currentValue>[^\\s]+)"],
+      "depNameTemplate": "nvidia-curand",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": ["ARG NVIDIA_CUBLAS_CU12_VERSION=(?<currentValue>[^\\s]+)"],
+      "depNameTemplate": "nvidia-cublas-cu12",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": ["ARG NVIDIA_CUDNN_CU12_VERSION=(?<currentValue>[^\\s]+)"],
+      "depNameTemplate": "nvidia-cudnn-cu12",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": ["ARG NVIDIA_NPP_VERSION=(?<currentValue>[^\\s]+)"],
+      "depNameTemplate": "nvidia-npp",
+      "datasourceTemplate": "pypi"
+    }
+  ]
 }

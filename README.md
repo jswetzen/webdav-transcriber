@@ -54,6 +54,7 @@ All configuration is done via environment variables (or a `.env` file).
 | `TTS_LANG` | `"en-us"` | Kokoro phonemizer language (not exposed via the API — OpenAI's TTS request has no `lang` field) |
 | `TTS_MAX_INPUT_CHARS` | `5000` | Reject `/v1/audio/speech` requests with longer `input` |
 | `TTS_IDLE_RELEASE_SECONDS` | `300` | Drop the Kokoro ONNX session (and its VRAM) after this long without a TTS request; the next request reloads it. `0` keeps it resident |
+| `TTS_ALLOW_CPU` | `false` | With `GPU_ENABLED`, synthesis returns 503 unless Kokoro's session loaded `CUDAExecutionProvider`. Set `true` to accept a silent CPU fallback (~10x slower) |
 
 ### Supported Languages
 

@@ -33,7 +33,14 @@ from .gpu_lock import GpuUnavailable
 from .isolated import JobStalled, QueueFull, QueueTimeout, transcribe_isolated
 from .models import ModelsUnavailable, ensure_models
 from .formatter import full_text, to_srt, to_vtt
-from .tts import TTSError, available_voices, kokoro_files_present, synthesize, synthesize_stream
+from .tts import (
+    TTSBackendError,
+    TTSError,
+    available_voices,
+    kokoro_files_present,
+    synthesize,
+    synthesize_stream,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -323,6 +330,8 @@ def create_app(config: Config) -> FastAPI:
                 first_chunk = await gen.__anext__()
             except StopAsyncIteration:
                 first_chunk = b""
+            except TTSBackendError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
             except TTSError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
             except Exception as exc:
@@ -352,6 +361,8 @@ def create_app(config: Config) -> FastAPI:
                 voice=req.voice,
                 response_format=req.response_format,
             )
+        except TTSBackendError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         except TTSError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:

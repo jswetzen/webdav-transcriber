@@ -65,6 +65,15 @@ class TTSError(RuntimeError):
     """User-facing synthesis failure: bad request, missing model files, encoding failure."""
 
 
+class TTSBackendError(TTSError):
+    """Server-side misconfiguration (CUDA provider not loaded). Mapped to 503, not 400."""
+
+
+# False when the last Kokoro load on a GPU host did not get CUDAExecutionProvider. Checked on
+# every synthesis, not in _load_kokoro, so the model still loads for /v1/models (voice listing).
+_provider_ok = True
+
+
 def kokoro_files_present(config: Config) -> bool:
     """Cheap existence check, used by /v1/models to decide whether to advertise TTS at all
     without forcing a model load on a GET request."""
@@ -117,6 +126,33 @@ def _watch_idle(idle_seconds: float) -> None:
             return
 
 
+def _check_provider(kokoro, config: Config) -> None:
+    """Record whether the session actually runs on CUDA. ONNX Runtime drops a provider it can't
+    dlopen (e.g. a missing libcurand) and silently falls back to CPU, so the registered list
+    isn't enough: check the session's own providers."""
+    global _provider_ok
+    session_providers = list(getattr(getattr(kokoro, "sess", None), "get_providers", lambda: [])())
+    _provider_ok = (not config.gpu_enabled) or "CUDAExecutionProvider" in session_providers
+    if _provider_ok:
+        log.info("Kokoro session providers", providers=session_providers)
+    else:
+        log.error(
+            "Kokoro session fell back to CPU: CUDAExecutionProvider did not load. Check "
+            "`ldd` on onnxruntime's libonnxruntime_providers_cuda.so for missing libs.",
+            providers=session_providers,
+            allow_cpu=config.tts_allow_cpu,
+        )
+
+
+def _require_provider(config: Config) -> None:
+    if _provider_ok or config.tts_allow_cpu:
+        return
+    raise TTSBackendError(
+        "Kokoro is not running on CUDA (CUDAExecutionProvider did not load); refusing to "
+        "synthesize on CPU. Fix the image's CUDA libs, or set TTS_ALLOW_CPU=true."
+    )
+
+
 def _load_kokoro(config: Config):
     global _kokoro, _watchdog
     if _kokoro is not None:
@@ -137,12 +173,7 @@ def _load_kokoro(config: Config):
 
         log.info("Loading Kokoro TTS model", model_path=config.kokoro_model_path)
         instance = Kokoro(config.kokoro_model_path, config.kokoro_voices_path)
-        try:
-            import onnxruntime as ort
-
-            log.info("ONNX Runtime providers available", providers=ort.get_available_providers())
-        except ImportError:
-            pass
+        _check_provider(instance, config)
         _kokoro = instance
         _touch()
         # One watchdog per loaded instance: it exits after releasing, and the next load (the
@@ -186,6 +217,7 @@ def synthesize(
 
     with gpu_slot():
         kokoro = _load_kokoro(config)
+        _require_provider(config)
         voices = available_voices(config)
         if voice not in voices:
             raise TTSError(f"Unknown voice '{voice}'. Available: {', '.join(sorted(voices))}")
@@ -246,6 +278,7 @@ async def synthesize_stream(
     await run_in_threadpool(acquire_gpu)
     try:
         kokoro = _load_kokoro(config)
+        _require_provider(config)
         voices = available_voices(config)
         if voice not in voices:
             raise TTSError(f"Unknown voice '{voice}'. Available: {', '.join(sorted(voices))}")

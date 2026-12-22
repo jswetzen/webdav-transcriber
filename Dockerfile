@@ -31,13 +31,15 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 #     so ONNX Runtime's default session picks up CUDAExecutionProvider automatically — see
 #     tts.py. Both wheels install into the same `onnxruntime/` import path; installing this
 #     second and `--no-deps` overwrites those files in place rather than leaving two conflicting
-#     packages registered, same trick as the CTranslate2/torchcodec libs above. It links against
-#     CUDA 12 / cuDNN 9, matching the cublas/cudnn wheels already installed here — if a future
-#     onnxruntime-gpu release needs a newer cuDNN, this line and the cudnn one above must move
-#     together.
+#     packages registered, same trick as the CTranslate2/torchcodec libs above. The current
+#     onnxruntime-gpu (1.32) is built for CUDA 13 and dlopens libcurand.so.10 (cu13), which no
+#     other wheel here pulls in, so nvidia-curand is listed explicitly. Without it the CUDA
+#     provider silently falls back to CPU and Kokoro runs ~10x slower.
+#     If a future onnxruntime-gpu release needs a different CUDA major, the cu13 libs above and
+#     this line must move together.
 RUN if [ "$(uname -m)" = "x86_64" ]; then \
     uv pip install --python /app/.venv/bin/python --no-deps \
-        nvidia-cublas-cu12 nvidia-cudnn-cu12 nvidia-npp onnxruntime-gpu; fi
+        nvidia-cublas-cu12 nvidia-cudnn-cu12 nvidia-npp nvidia-curand onnxruntime-gpu; fi
 
 
 # Stage 2: final runtime image
